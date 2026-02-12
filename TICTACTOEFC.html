@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tic Tac Toe Ultimate</title>
+
+<style>
+body{
+margin:0;
+font-family:Arial;
+background:linear-gradient(135deg,#020617,#0f172a,#020617);
+color:white;
+text-align:center;
+}
+button{
+padding:16px 28px;
+margin:8px;
+border:none;
+border-radius:14px;
+font-size:16px;
+font-weight:bold;
+background:#22c55e;
+color:white;
+}
+button:hover{background:#16a34a}
+.screen{display:none}
+.active{display:block}
+
+#board{
+display:grid;
+grid-template-columns:repeat(3,110px);
+gap:10px;
+justify-content:center;
+margin-top:20px;
+}
+.cell{
+width:110px;
+height:110px;
+background:#1e293b;
+font-size:46px;
+display:flex;
+align-items:center;
+justify-content:center;
+border-radius:14px;
+cursor:pointer;
+}
+.xpbar{
+width:80%;
+height:22px;
+margin:auto;
+background:#1e293b;
+border-radius:20px;
+overflow:hidden;
+}
+.xpfill{
+height:100%;
+background:#3b82f6;
+width:0%;
+}
+input{
+padding:10px;
+border-radius:10px;
+border:none;
+}
+</style>
+</head>
+
+<body>
+
+<!-- LOGIN -->
+<div id="login" class="screen active">
+<h2>LOGIN / BUAT AKUN</h2>
+<input id="username" placeholder="Masukkan Nama"><br><br>
+<button onclick="login()">Masuk</button>
+</div>
+
+<!-- LOBBY -->
+<div id="lobby" class="screen">
+<h2>LOBBY</h2>
+<p>👤 <span id="name"></span></p>
+<p>💎 <span id="diamond"></span></p>
+<p>🏆 <span id="rank"></span></p>
+<div class="xpbar"><div id="xpbar" class="xpfill"></div></div>
+
+<br>
+<button onclick="show('mode')">MAIN</button>
+<button onclick="show('shop')">SHOP</button>
+<button onclick="show('inventory')">INVENTORY</button>
+<button onclick="show('stats')">STATISTIK</button>
+<button onclick="dailyReward()">REWARD 3 HARI</button>
+</div>
+
+<!-- MODE -->
+<div id="mode" class="screen">
+<h3>Pilih Mode</h3>
+<button onclick="startGame('rank')">🔥 MODE RANK</button><br>
+<button onclick="startGame('bot_easy')">Bot Easy</button>
+<button onclick="startGame('bot_hard')">Bot Hard</button><br>
+<button onclick="startGame('pvp')">👥 PVP (1 HP)</button><br><br>
+<button onclick="show('lobby')">Kembali</button>
+</div>
+
+<!-- GAME -->
+<div id="game" class="screen">
+<h3 id="modeText"></h3>
+<div id="board"></div>
+<br>
+<button onclick="show('lobby')">Keluar</button>
+</div>
+
+<!-- SHOP -->
+<div id="shop" class="screen">
+<h3>🎰 SPIN SHOP (5 Diamond)</h3>
+<button onclick="spin()">SPIN</button>
+<p id="spinResult"></p>
+<button onclick="show('lobby')">Kembali</button>
+</div>
+
+<!-- INVENTORY -->
+<div id="inventory" class="screen">
+<h3>🎒 INVENTORY</h3>
+<div id="invList"></div><br>
+<button onclick="show('lobby')">Kembali</button>
+</div>
+
+<!-- STATS -->
+<div id="stats" class="screen">
+<h3>STATISTIK</h3>
+<p>Match: <span id="match"></span></p>
+<p>Win: <span id="win"></span></p>
+<p>Lose: <span id="lose"></span></p>
+<p>Winrate: <span id="wr"></span>%</p>
+<button onclick="show('lobby')">Kembali</button>
+</div>
+
+<script>
+// ================= DATABASE SKIN =================
+const skins=[
+{item:"☠️",type:"X"},{item:"👾",type:"X"},{item:"🤖",type:"X"},
+{item:"⚡",type:"X"},{item:"💥",type:"X"},
+{item:"👹",type:"O"},{item:"👻",type:"O"},
+{item:"🎃",type:"O"},{item:"❤️",type:"O"},{item:"🪐",type:"O"}
+];
+
+// ================= ACCOUNT SYSTEM =================
+let accounts=JSON.parse(localStorage.getItem("ttt_accounts")||"{}");
+let currentUser=localStorage.getItem("ttt_current");
+let data=currentUser?accounts[currentUser]:null;
+
+function save(){
+accounts[data.name]=data;
+localStorage.setItem("ttt_accounts",JSON.stringify(accounts));
+localStorage.setItem("ttt_current",data.name);
+}
+
+function login(){
+let name=document.getElementById("username").value.trim();
+if(!name)return;
+
+if(!accounts[name]){
+accounts[name]={
+name,
+diamond:0,
+xp:0,
+rank:"Bronze",
+win:0,lose:0,match:0,
+rankWinStreak:0,
+lastDaily:0,
+inventory:[],
+equippedX:"❌",
+equippedO:"⭕"
+};
+}
+data=accounts[name];
+save();
+show("lobby");
+updateUI();
+}
+
+if(data){show("lobby");updateUI();}
+
+// ================= UI =================
+function show(id){
+document.querySelectorAll(".screen").forEach(s=>s.classList.remove("active"));
+document.getElementById(id).classList.add("active");
+if(id==="inventory")loadInventory();
+if(id==="stats")loadStats();
+}
+
+function updateUI(){
+document.getElementById("name").innerText=data.name;
+document.getElementById("diamond").innerText=data.diamond;
+document.getElementById("rank").innerText=data.rank;
+document.getElementById("xpbar").style.width=(data.xp%100)+"%";
+save();
+}
+
+// ================= DAILY =================
+function dailyReward(){
+let now=Date.now();
+if(now-data.lastDaily<259200000)return alert("Sudah klaim (3 hari sekali)");
+data.lastDaily=now;
+data.diamond+=10;
+updateUI();
+}
+
+// ================= GAME =================
+let board=[],turn="X",mode="";
+
+function startGame(m){
+mode=m;
+board=["","","","","","","","",""];
+turn="X";
+show("game");
+document.getElementById("modeText").innerText=m.toUpperCase();
+render();
+}
+
+function render(){
+let b=document.getElementById("board");
+b.innerHTML="";
+board.forEach((v,i)=>{
+let c=document.createElement("div");
+c.className="cell";
+if(v==="X")c.innerText=data.equippedX;
+else if(v==="O")c.innerText=data.equippedO;
+c.onclick=()=>move(i);
+b.appendChild(c);
+});
+}
+
+function move(i){
+if(board[i])return;
+board[i]=turn;
+turn=turn==="X"?"O":"X";
+render();
+check();
+
+if((mode==="rank"||mode.includes("bot"))&&turn==="O"){
+setTimeout(botMove,400);
+}
+}
+
+function botMove(){
+if(mode==="pvp")return;
+let e=board.map((v,i)=>v===""?i:null).filter(v=>v!==null);
+if(!e.length)return;
+move(e[Math.floor(Math.random()*e.length)]);
+}
+
+function check(){
+const w=[[0,1,2],[3,4,5],[6,7,8],[0,4,8],[2,4,6],[0,3,6],[1,4,7],[2,5,8]];
+for(let c of w){
+if(board[c[0]]&&board[c[0]]===board[c[1]]&&board[c[1]]===board[c[2]]){
+end(board[c[0]]);
+return;
+}
+}
+}
+
+function end(win){
+data.match++;
+if(win==="X"){
+data.win++;
+if(mode==="rank"){
+data.xp+=25;
+data.rankWinStreak++;
+if(data.rankWinStreak>=3){
+data.diamond+=2;
+data.rankWinStreak=0;
+alert("+2 Diamond Bonus!");
+}
+}
+}else{
+data.lose++;
+if(mode==="rank")data.rankWinStreak=0;
+}
+rankUp();
+updateUI();
+alert(win+" MENANG!");
+show("lobby");
+}
+
+function rankUp(){
+if(data.xp>=100)data.rank="Silver";
+if(data.xp>=200)data.rank="Gold";
+if(data.xp>=400)data.rank="Platinum";
+if(data.xp>=700)data.rank="Diamond";
+}
+
+// ================= SHOP =================
+function spin(){
+if(data.diamond<5)return alert("Diamond kurang!");
+data.diamond-=5;
+
+let reward=skins[Math.floor(Math.random()*skins.length)];
+
+if(data.inventory.includes(reward.item)){
+data.diamond+=2;
+document.getElementById("spinResult").innerText="Duplikat → +2💎";
+}else{
+data.inventory.push(reward.item);
+document.getElementById("spinResult").innerText="Dapat "+reward.item;
+}
+updateUI();
+}
+
+function loadInventory(){
+let div=document.getElementById("invList");
+div.innerHTML="";
+if(!data.inventory.length)return div.innerText="Belum ada item";
+
+data.inventory.forEach(it=>{
+let btn=document.createElement("button");
+btn.innerText="Equip "+it;
+btn.onclick=()=>equip(it);
+div.appendChild(btn);
+});
+}
+
+function equip(it){
+let skin=skins.find(s=>s.item===it);
+if(skin.type==="X")data.equippedX=it;
+else data.equippedO=it;
+updateUI();
+}
+
+// ================= STATS =================
+function loadStats(){
+document.getElementById("match").innerText=data.match;
+document.getElementById("win").innerText=data.win;
+document.getElementById("lose").innerText=data.lose;
+let wr=data.match?Math.round(data.win/data.match*100):0;
+document.getElementById("wr").innerText=wr;
+}
+</script>
+
+</body>
+</html>
